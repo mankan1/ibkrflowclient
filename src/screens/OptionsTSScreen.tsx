@@ -1,26 +1,22 @@
-import React, { useMemo, useState } from "react";
-import { useFeed } from "../flow/FeedContext";
-import OptionRow from "../components/OptionRow";
-import { KnobBar, Knob } from "../components/Knobs";
+import React from "react";
+import { View, FlatList, RefreshControl, Text } from "react-native";
+import { useFlow } from "../flow/FlowProvider";
+import FlowItem from "../components/FlowItem";
+import ConfirmFilterBar from "../components/ConfirmFilterBar";
 
-export default function OptionsTSScreen() {
-  const { options } = useFeed();
-  const [mult, setMult] = useState<0|10|100|0>(0); // placeholder (qty not in ticks yet)
-
-  const rows = useMemo(() => options, [options]);
-
+export default function OptionsTSScreen(){
+  const { items, refresh, ready } = useFlow("options_ts");
   return (
-    <div className="screen">
-      <h1>Options (live)</h1>
-      <KnobBar title="Multiples:">
-        {[0,10,100].map(n => (
-          <Knob key={n} label={n===0?"Any":`×${n}`} active={mult===n} onClick={()=>setMult(n as any)} />
-        ))}
-      </KnobBar>
-      <div className="list">
-        {rows.map((r, i) => <OptionRow key={`${r.underlying}_${r.expiration}_${r.strike}_${r.right}_${i}`} r={r} />)}
-      </div>
-    </div>
+    <View style={{flex:1}}>
+      <ConfirmFilterBar />
+      <Text style={{fontSize:28,fontWeight:"800",paddingHorizontal:16,paddingTop:10}}>Options (live)</Text>
+      <FlatList
+        data={items}
+        keyExtractor={(it, i)=> `${it.underlying}-${it.expiration}-${it.strike}-${it.right}-${i}`}
+        renderItem={({ item }) => <FlowItem m={item} />}
+        refreshControl={<RefreshControl refreshing={!ready} onRefresh={refresh} />}
+      />
+    </View>
   );
 }
 

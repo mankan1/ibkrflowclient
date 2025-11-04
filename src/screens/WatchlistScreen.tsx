@@ -1,27 +1,26 @@
-import React, { useEffect, useState } from "react";
-import { API_BASE } from "../config";
+import React from "react";
+import { View, Text, ScrollView, RefreshControl, TouchableOpacity } from "react-native";
+import { useFlow } from "../flow/FlowProvider";
 
-export default function WatchlistScreen() {
-  const [wl, setWl] = useState<any>({ equities:[], options:[] });
-
-  const reload = async () => {
-    try {
-      const r = await fetch(`${API_BASE}/watchlist`);
-      const j = await r.json();
-      setWl(j ?? {equities:[], options:[]});
-    } catch {}
-  };
-  useEffect(()=>{ reload(); },[]);
-
+export default function WatchlistScreen(){
+  const { items: watch, refresh, ready } = useFlow("watchlist");
+  const eq = watch?.equities || [];
+  const op = watch?.options || [];
   return (
-    <div className="screen">
-      <h1>Watchlist</h1>
-      <h3>Equities</h3>
-      <pre>{JSON.stringify(wl.equities, null, 2)}</pre>
-      <h3>Options</h3>
-      <pre>{JSON.stringify(wl.options, null, 2)}</pre>
-      <button onClick={reload}>Refresh</button>
-    </div>
+    <ScrollView style={{flex:1, padding:12}} refreshControl={<RefreshControl refreshing={!ready} onRefresh={refresh} />}>
+      <Text style={{fontSize:36,fontWeight:"900", marginBottom:16}}>Watchlist</Text>
+      <Text style={{fontSize:22,fontWeight:"800", marginBottom:8}}>Equities</Text>
+      <View style={{backgroundColor:"#111827", borderRadius:10, padding:12, marginBottom:16}}>
+        <Text style={{color:"white"}}>{JSON.stringify(eq, null, 2)}</Text>
+      </View>
+      <Text style={{fontSize:22,fontWeight:"800", marginBottom:8}}>Options</Text>
+      <View style={{backgroundColor:"#111827", borderRadius:10, padding:12, marginBottom:16}}>
+        <Text style={{color:"white"}}>{JSON.stringify(op, null, 2)}</Text>
+      </View>
+      <TouchableOpacity onPress={refresh} style={{borderWidth:1,borderColor:"#ddd", paddingVertical:8, borderRadius:6, alignSelf:"flex-start"}}>
+        <Text style={{paddingHorizontal:12}}>Refresh</Text>
+      </TouchableOpacity>
+    </ScrollView>
   );
 }
 

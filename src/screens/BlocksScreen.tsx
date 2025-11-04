@@ -1,25 +1,28 @@
-import React, { useMemo, useState } from "react";
-import { useFeed } from "../flow/FeedContext";
-import BlockRow from "../components/BlockRow";
-import { KnobBar, Knob } from "../components/Knobs";
+import React from "react";
+import { View, FlatList, Text, RefreshControl } from "react-native";
+import { useFlow } from "../flow/FlowProvider";
 
-export default function BlocksScreen() {
-  const { blocks } = useFeed();
-  const [minQty, setMinQty] = useState(0);
-  const rows = useMemo(() => blocks.filter(m => (m.qty ?? 0) >= minQty), [blocks, minQty]);
-
+function Row({m}:{m:any}){
   return (
-    <div className="screen">
-      <h1>Blocks</h1>
-      <KnobBar title="Min Qty:">
-        {[-100,-10,0,10,100].map(n => (
-          <Knob key={n} label={`${n}`} active={minQty===n} onClick={()=>setMinQty(n)} />
-        ))}
-      </KnobBar>
-      <div className="cards">
-        {rows.length ? rows.map((m, i) => <BlockRow key={i} m={m} />) : <div className="empty">no blocks yet</div>}
-      </div>
-    </div>
+    <View style={{padding:14,borderBottomWidth:1,borderColor:"#eee", backgroundColor:"white"}}>
+      <Text style={{fontWeight:"800"}}>BLOCK • {m.ul} • {m.right} {m.strike}</Text>
+      <Text>BUY  {m.qty} @ {m.price} • ${m.notional.toLocaleString()} • {m.ul} {m.expiry}</Text>
+      <Text>prints: {m.prints} • {new Date(m.ts).toLocaleTimeString()} • {m.venue}</Text>
+    </View>
+  );
+}
+
+export default function BlocksScreen(){
+  const { items, refresh, ready } = useFlow("blocks");
+  return (
+    <View style={{flex:1}}>
+      <FlatList
+        data={items}
+        keyExtractor={(_,i)=>String(i)}
+        renderItem={({ item }) => <Row m={item} />}
+        refreshControl={<RefreshControl refreshing={!ready} onRefresh={refresh} />}
+      />
+    </View>
   );
 }
 

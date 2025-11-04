@@ -1,127 +1,55 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { WS_URL } from "../config";
-import { fetchBlocks, fetchChains, fetchEquityTS, fetchOptionsTS, fetchSweeps, fetchWatchlist, type ChainRow, type EquityTS, type OptionTS } from "../api";
+import React, { createContext, useContext, useEffect, useMemo, useState } from "react";
+import { API_BASE, WS_URL } from "../config";
+type Topic = "equity_ts"|"options_ts"|"sweeps"|"blocks"|"watchlist";
+type AnyRow = any;
 
-type Channel = "equity_ts" | "options_ts" | "sweeps" | "blocks" | "chains";
-type AnyRow = EquityTS | OptionTS | any;
-
-type FlowState = {
-  data: Record<Channel, AnyRow[]>;
-  ready: Record<Channel, boolean>;
-  refresh: (ch: Channel) => Promise<void>;
-  setChainsSymbols: (syms: string[]) => void;
-  getChainsSymbols: () => string[];
-};
-
-const FlowCtx = createContext<FlowState | null>(null);
-
-export const FlowProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [data, setData] = useState<Record<Channel, AnyRow[]>>({
-    equity_ts: [],
-    options_ts: [],
-    sweeps: [],
-    blocks: [],
-    chains: [],
-  });
-  const [ready, setReady] = useState<Record<Channel, boolean>>({
-    equity_ts: false, options_ts: false, sweeps: false, blocks: false, chains: false,
-  });
-
-  const chainsSymbolsRef = useRef<string[]>(["AAPL","NVDA","MSFT"]);
-  const wsRef = useRef<WebSocket | null>(null);
-
-  const safeSet = useCallback((ch: Channel, rows: AnyRow[]) => {
-    setData(prev => ({ ...prev, [ch]: Array.isArray(rows) ? rows : [] }));
-    setReady(prev => ({ ...prev, [ch]: true }));
-  }, []);
-
-  const refresh = useCallback(async (ch: Channel) => {
-    try {
-      if (ch === "equity_ts")      safeSet("equity_ts", await fetchEquityTS());
-      else if (ch === "options_ts")safeSet("options_ts", await fetchOptionsTS());
-      else if (ch === "sweeps")    safeSet("sweeps", await fetchSweeps());
-      else if (ch === "blocks")    safeSet("blocks", await fetchBlocks());
-      else if (ch === "chains")    safeSet("chains", await fetchChains(chainsSymbolsRef.current));
-    } catch {
-      // keep silent; UI stays empty but mounted
-      safeSet(ch as Channel, []);
-    }
-  }, [safeSet]);
-
-  // Seed once on mount (HTTP)
-  useEffect(() => {
-    (async () => {
-      // Optional: get watchlist to choose chain symbols automatically (fallback to defaults)
-      try {
-        const wl = await fetchWatchlist();
-        const eq = Array.isArray(wl?.equities) && wl.equities.length ? wl.equities : chainsSymbolsRef.current;
-        chainsSymbolsRef.current = eq.map(s => s.toUpperCase());
-      } catch {}
-      await Promise.all([
-        refresh("equity_ts"),
-        refresh("options_ts"),
-        refresh("sweeps"),
-        refresh("blocks"),
-        refresh("chains"),
-      ]);
-    })();
-  }, [refresh]);
-
-  // WebSocket subscription (accepts both {topic,data} and {type,payload})
-  useEffect(() => {
-    const ws = new WebSocket(WS_URL);
-    wsRef.current = ws;
-
-    ws.onopen = () => {
-      // no-op; server pushes automatically
-    };
-    ws.onmessage = (ev) => {
-      try {
-        const msg = JSON.parse(ev.data);
-        // new shape
-        if (msg && typeof msg === "object" && msg.topic && Array.isArray(msg.data)) {
-          const ch = String(msg.topic) as Channel;
-          if (["equity_ts","options_ts","sweeps","blocks"].includes(ch)) {
-            safeSet(ch, msg.data);
-          }
-        }
-        // legacy shape
-        if (msg && typeof msg === "object" && msg.type && Array.isArray(msg.payload)) {
-          const ch = String(msg.type) as Channel;
-          if (["equity_ts","options_ts","sweeps","blocks"].includes(ch)) {
-            safeSet(ch, msg.payload);
-          }
-        }
-      } catch {}
-    };
-    ws.onerror = () => {};
-    ws.onclose = () => { wsRef.current = null; };
-    return () => { try { ws.close(); } catch {} };
-  }, [safeSet]);
-
-  const setChainsSymbols = useCallback((syms: string[]) => {
-    chainsSymbolsRef.current = syms.map(s => s.toUpperCase());
-    refresh("chains");
-  }, [refresh]);
-
-  const getChainsSymbols = useCallback(() => chainsSymbolsRef.current.slice(), []);
-
-  const value = useMemo<FlowState>(() => ({
-    data, ready, refresh, setChainsSymbols, getChainsSymbols
-  }), [data, ready, refresh, setChainsSymbols, getChainsSymbols]);
-
-  return <FlowCtx.Provider value={value}>{children}</FlowCtx.Provider>;
-};
-
-export function useFlow(ch: Channel) {
-  const ctx = useContext(FlowCtx);
-  if (!ctx) throw new Error("useFlow must be used inside <FlowProvider />");
-  return {
-    items: ctx.data[ch] || [],
-    ready: !!ctx.ready[ch],
-    refresh: ctx.refresh,
-    setChainsSymbols: ctx.setChainsSymbols,
-    getChainsSymbols: ctx.getChainsSymbols,
-  };
+type Ctx = {
+  get: (topic:Topic)=>AnyRow[];
+  refresh: (topic:Topic)=>Promise<void>;
+  ready: boolean;
 }
+const FlowCtx = createContext<Ctx>({ get:()=>[], refresh: async()=>{}, ready:false });
+
+export function FlowProvider({ children }:{children:React.ReactNode}){
+  const [store,setStore] = useState<Record<string,AnyRow[]>>({});
+  const [ready,setReady] = useState(false);
+
+  async function refresh(topic:Topic){
+    const map = {
+      equity_ts:  "/api/flow/equity_ts",
+      options_ts: "/api/flow/options_ts",
+      sweeps:     "/api/flow/sweeps",
+      blocks:     "/api/flow/blocks",
+      watchlist:  "/watchlist",
+    } as const;
+    const r = await fetch(`${API_BASE}${map[topic]}`);
+    const j = await r.json();
+    setStore(s => ({ ...s, [topic]: j }));
+  }
+
+  useEffect(()=> {
+    (async ()=>{ await Promise.all(["equity_ts","options_ts","sweeps","blocks","watchlist"].map(t=>refresh(t as Topic))); setReady(true); })();
+    const ws = new WebSocket(WS_URL.replace(/^http/,"ws"));
+    ws.onmessage = ev => {
+      try {
+        const { topic, data } = JSON.parse(ev.data);
+        if (!topic) return;
+        setStore(s => ({ ...s, [topic]: Array.isArray(data)? data : data ? [data] : [] }));
+      } catch {}
+    };
+    return ()=>ws.close();
+  },[]);
+
+  const ctx = useMemo<Ctx>(()=>({
+    get: (t)=> store[t] ?? [],
+    refresh,
+    ready
+  }),[store, ready]);
+
+  return <FlowCtx.Provider value={ctx}>{children}</FlowCtx.Provider>;
+}
+export const useFlow = (topic:Topic)=> {
+  const { get, refresh, ready } = useContext(FlowCtx);
+  return { items: get(topic), refresh: async()=>refresh(topic), ready };
+};
 
